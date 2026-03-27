@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FMB | Inventory</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap');
+    body { font-family: 'Plus Jakarta Sans', sans-serif; background: linear-gradient(180deg, #fff7ed, #ffedd5); }
+  </style>
+</head>
+<body class="min-h-screen p-4 md:p-8">
+  <div class="max-w-6xl mx-auto">
+    <header class="mb-6 flex justify-between items-center gap-3 flex-wrap">
+      <div>
+        <h1 class="text-3xl font-black text-amber-950">Inventory and Product Manager</h1>
+        <p class="text-amber-900/70">Manage stock items and kiosk products with categories.</p>
+      </div>
+      <a href="/admin" class="px-4 py-2 bg-amber-800 text-white rounded-xl font-bold">Back</a>
+    </header>
+
+    <section class="bg-white rounded-3xl p-5 border border-amber-200 mb-6 shadow-sm">
+      <h2 class="text-lg font-black text-amber-950 mb-3">Stock Items</h2>
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <input id="item-name" type="text" placeholder="Stock item name" class="border border-amber-300 rounded-xl px-4 py-3">
+        <input id="item-qty" type="number" placeholder="Quantity" class="border border-amber-300 rounded-xl px-4 py-3">
+        <button onclick="updateStock()" class="bg-amber-700 hover:bg-amber-800 text-white rounded-xl font-bold">Update Stock</button>
+      </div>
+    </section>
+
+    <section class="bg-white rounded-3xl p-5 border border-amber-200 mb-6 shadow-sm">
+      <h2 class="text-lg font-black text-amber-950 mb-3">Kiosk Products</h2>
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-3 mb-3">
+        <input id="product-name" type="text" placeholder="Product name" class="border border-amber-300 rounded-xl px-4 py-3">
+        <input id="product-price" type="number" step="0.01" placeholder="Price" class="border border-amber-300 rounded-xl px-4 py-3">
+        <input id="product-category" type="text" placeholder="Category (optional: Drinks, Meals, Snacks)" class="border border-amber-300 rounded-xl px-4 py-3">
+        <input id="product-description" type="text" placeholder="Description (optional)" class="border border-amber-300 rounded-xl px-4 py-3">
+        <input id="product-image-url" type="url" placeholder="Image URL (optional)" class="border border-amber-300 rounded-xl px-4 py-3 md:col-span-2">
+        <input id="product-image-file" type="file" accept="image/*" class="border border-amber-300 rounded-xl px-4 py-3 md:col-span-2">
+      </div>
+      <button id="add-product-btn" onclick="addProduct()" class="bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl font-bold px-5 py-3">Add Product to Kiosk</button>
+      <p class="text-xs text-amber-900/70 mt-2">If both URL and file are provided, uploaded image is used. Max upload size: 5MB.</p>
+    </section>
+
+    <section class="grid grid-cols-1 xl:grid-cols-2 gap-6">
+      <div class="bg-white rounded-3xl p-5 border border-amber-200 overflow-auto shadow-sm">
+        <h3 class="text-base font-black text-amber-950 mb-3">Stock Table</h3>
+        <table class="w-full text-left">
+          <thead>
+            <tr class="text-xs uppercase text-amber-700 border-b border-amber-100">
+              <th class="py-3">Item</th>
+              <th class="py-3">Quantity</th>
+              <th class="py-3">Status</th>
+              <th class="py-3">Action</th>
+            </tr>
+          </thead>
+          <tbody id="inventory-table-body"></tbody>
+        </table>
+      </div>
+
+      <div class="bg-white rounded-3xl p-5 border border-amber-200 overflow-auto shadow-sm">
+        <h3 class="text-base font-black text-amber-950 mb-3">Kiosk Product Table</h3>
+        <table class="w-full text-left">
+          <thead>
+            <tr class="text-xs uppercase text-amber-700 border-b border-amber-100">
+              <th class="py-3">Photo</th>
+              <th class="py-3">Product</th>
+              <th class="py-3">Category</th>
+              <th class="py-3">Price</th>
+              <th class="py-3">Action</th>
+            </tr>
+          </thead>
+          <tbody id="product-table-body"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    async function requestJson(url, options = {}) {
+      let response;
+      try {
+        response = await fetch(url, options);
+      } catch (error) {
+        throw new Error('Network error: server is unreachable.');
+      }
+
+      const text = await response.text();
+      let payload = {};
+      try {
+        payload = text ? JSON.parse(text) : {};
+      } catch (error) {
+        throw new Error('Unexpected server response.');
+      }
+
+      if (!response.ok || !payload.ok) {
+        throw new Error(payload.error || 'Request failed.');
+      }
+      return payload;
+    }
+
+    const FALLBACK_IMAGE = 'https://images.unsplash.com/photo-1544025162-d76694265947?auto=format&fit=crop&w=700&q=80';
+
+    function escapeHtml(input) {
+      return String(input)
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+        .replaceAll('"', '&quot;')
+        .replaceAll("'", '&#39;');
+    }
+
+    async function apiGetState() {
+      const payload = await requestJson('/api/state');
+      return payload.state || { inventory: {}, products: [] };
+    }
+
+    async function apiAddStock(name, qty) {
+      await requestJson('/api/inventory', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, qty })
+      });
+    }
+
+    async function apiDeleteStock(name) {
+      await requestJson(`/api/inventory/${encodeURIComponent(name)}`, { method: 'DELETE' });
+    }
+
+    async function apiAddProduct(product) {
+      await requestJson('/api/products', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(product)
+      });
+    }
+
+    async function apiDeleteProduct(id) {
+      await requestJson(`/api/products/${encodeURIComponent(String(id))}`, { method: 'DELETE' });
+    }
+
+    async function loadInventory() {
+      const state = await apiGetState();
+      const tableBody = document.getElementById('inventory-table-body');
+
+      const rows = Object.entries(state.inventory || {}).map(([name, qty]) => {
+        const quantity = Number(qty) || 0;
+        const isLow = quantity < 20;
+        return `
+          <tr class="border-b border-amber-100">
+            <td class="py-3 font-bold">${escapeHtml(name)}</td>
+            <td class="py-3">${quantity}</td>
+            <td class="py-3 ${isLow ? 'text-red-600' : 'text-emerald-600'} font-semibold">${isLow ? 'Low Stock' : 'Good'}</td>
+            <td class="py-3"><button onclick="deleteItem(decodeURIComponent('${encodeURIComponent(name)}'))" class="text-red-600 font-bold">Delete</button></td>
+          </tr>
+        `;
+      }).join('');
+
+      tableBody.innerHTML = rows || '<tr><td colspan="4" class="py-8 text-center text-amber-700/70">No inventory entries yet.</td></tr>';
+    }
+
+    async function loadProducts() {
+      const state = await apiGetState();
+      const products = Array.isArray(state.products) ? state.products : [];
+      const body = document.getElementById('product-table-body');
+
+      const rows = products.map((product) => `
+        <tr class="border-b border-amber-100">
+          <td class="py-3"><img src="${escapeHtml(product.image || FALLBACK_IMAGE)}" alt="${escapeHtml(product.name)}" class="w-14 h-14 rounded-lg object-cover" onerror="this.src='${FALLBACK_IMAGE}'"></td>
+          <td class="py-3 font-semibold">${escapeHtml(product.name)}</td>
+          <td class="py-3">${escapeHtml(product.category || 'Uncategorized')}</td>
+          <td class="py-3 font-bold">PHP ${Number(product.price || 0).toFixed(2)}</td>
+          <td class="py-3"><button onclick="deleteProduct(${Number(product.id)})" class="text-red-600 font-bold">Delete</button></td>
+        </tr>
+      `).join('');
+
+      body.innerHTML = rows || '<tr><td colspan="5" class="py-8 text-center text-amber-700/70">No products yet.</td></tr>';
+    }
+
+    async function refreshAll() {
+      try {
+        await loadInventory();
+        await loadProducts();
+      } catch (error) {
+        alert(error.message || 'Unable to load inventory data.');
+      }
+    }
+
+    window.updateStock = async () => {
+      const name = document.getElementById('item-name').value.trim();
+      const qty = Number(document.getElementById('item-qty').value);
+
+      if (!name || !Number.isFinite(qty) || qty <= 0) {
+        alert('Enter a valid stock item and quantity greater than zero.');
+        return;
+      }
+
+      try {
+        await apiAddStock(name, qty);
+        document.getElementById('item-name').value = '';
+        document.getElementById('item-qty').value = '';
+        await loadInventory();
+      } catch (error) {
+        alert(error.message || 'Unable to update stock.');
+      }
+    };
+
+    window.deleteItem = async (name) => {
+      try {
+        await apiDeleteStock(name);
+        await loadInventory();
+      } catch (error) {
+        alert(error.message || 'Unable to delete stock item.');
+      }
+    };
+
+    async function readFileAsDataURL(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+    }
+
+    window.addProduct = async () => {
+      const btn = document.getElementById('add-product-btn');
+      const name = document.getElementById('product-name').value.trim();
+      const price = Number(document.getElementById('product-price').value);
+      const category = document.getElementById('product-category').value.trim() || 'Uncategorized';
+      const description = document.getElementById('product-description').value.trim();
+      const imageUrl = document.getElementById('product-image-url').value.trim();
+      const imageFile = document.getElementById('product-image-file').files[0];
+
+      if (!name || !Number.isFinite(price) || price <= 0) {
+        alert('Enter a valid product name and price.');
+        return;
+      }
+
+      let image = imageUrl || FALLBACK_IMAGE;
+      if (imageFile) {
+        const maxBytes = 5 * 1024 * 1024;
+        if (imageFile.size > maxBytes) {
+          alert('Image file must be 5MB or below.');
+          return;
+        }
+        image = await readFileAsDataURL(imageFile);
+      }
+
+      btn.disabled = true;
+      btn.innerText = 'Adding...';
+
+      try {
+        await apiAddProduct({ name, price: Number(price.toFixed(2)), image, category, description });
+        document.getElementById('product-name').value = '';
+        document.getElementById('product-price').value = '';
+        document.getElementById('product-category').value = '';
+        document.getElementById('product-description').value = '';
+        document.getElementById('product-image-url').value = '';
+        document.getElementById('product-image-file').value = '';
+        await loadProducts();
+      } catch (error) {
+        alert(error.message || 'Unable to add product.');
+      } finally {
+        btn.disabled = false;
+        btn.innerText = 'Add Product to Kiosk';
+      }
+    };
+
+    window.deleteProduct = async (id) => {
+      try {
+        await apiDeleteProduct(id);
+        await loadProducts();
+      } catch (error) {
+        alert(error.message || 'Unable to delete product.');
+      }
+    };
+
+    refreshAll();
+  </script>
+</body>
+</html>

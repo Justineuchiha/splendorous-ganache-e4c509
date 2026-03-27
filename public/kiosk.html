@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FMB Kiosk | Smart Ordering</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;800&display=swap');
+    body { font-family: 'Plus Jakarta Sans', sans-serif; background: radial-gradient(circle at top, #fff7ed, #fde68a); }
+    .card-hover { transition: transform .2s ease, box-shadow .2s ease; }
+    .card-hover:hover { transform: translateY(-4px) scale(1.01); box-shadow: 0 16px 28px -14px rgba(146, 64, 14, .5); }
+    .pop-in { animation: pop .2s ease; }
+    .modal-enter { animation: zoomIn .22s ease; }
+    @keyframes pop { from { transform: scale(.98); opacity: .85; } to { transform: scale(1); opacity: 1; } }
+    @keyframes zoomIn { from { transform: scale(.9); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+    @media (max-width: 1023px) {
+      .sticky-tray { position: sticky; bottom: 0; z-index: 20; }
+    }
+  </style>
+</head>
+<body class="min-h-screen text-amber-950">
+  <div class="max-w-7xl mx-auto p-3 sm:p-5 lg:p-8">
+    <header class="mb-5 md:mb-6 flex items-center justify-between gap-3">
+      <div>
+        <h1 class="text-2xl sm:text-3xl lg:text-4xl font-extrabold">FMB Paresan</h1>
+        <p class="text-xs sm:text-sm font-semibold text-amber-800/70">Smart Kiosk Ordering</p>
+      </div>
+      <div id="clock" class="font-bold text-sm sm:text-lg text-amber-900/80">00:00:00</div>
+    </header>
+
+    <div class="grid grid-cols-1 lg:grid-cols-[1fr_360px] gap-4 lg:gap-6 items-start">
+      <section class="bg-white/70 backdrop-blur-sm border border-amber-200 rounded-3xl p-4 sm:p-5 shadow-sm">
+        <div id="category-tabs" class="flex flex-wrap gap-2 mb-4"></div>
+        <div id="menu-grid" class="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 gap-3 sm:gap-4"></div>
+      </section>
+
+      <aside class="sticky-tray lg:sticky lg:top-4 bg-white border border-amber-200 rounded-3xl shadow-sm flex flex-col max-h-[85vh]">
+        <div class="p-4 border-b border-amber-100 flex justify-between items-center">
+          <h2 class="text-xl sm:text-2xl font-black">Order Tray</h2>
+          <button onclick="clearTray()" class="text-xs font-black uppercase tracking-wide text-amber-700">Clear</button>
+        </div>
+        <div id="tray-list" class="flex-1 overflow-y-auto p-4 space-y-2 min-h-[140px]"></div>
+        <div class="p-4 bg-amber-50 border-t border-amber-100 rounded-b-3xl">
+          <div class="flex justify-between items-center mb-3">
+            <span class="uppercase text-xs tracking-wider font-bold text-amber-800">Total</span>
+            <span id="total-price" class="text-2xl sm:text-3xl font-black text-amber-700">PHP 0.00</span>
+          </div>
+          <button id="confirm-btn" onclick="confirmOrder()" class="w-full bg-amber-700 hover:bg-amber-800 active:scale-[.99] text-white py-3 rounded-2xl font-black transition">CONFIRM ORDER</button>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <div id="product-modal" class="hidden fixed inset-0 bg-slate-950/45 backdrop-blur-sm z-50 items-center justify-center p-4">
+    <div class="modal-enter w-full max-w-md bg-white rounded-3xl border border-amber-100 shadow-2xl overflow-hidden">
+      <img id="modal-image" src="" alt="" class="w-full h-56 object-cover">
+      <div class="p-5">
+        <p id="modal-category" class="text-xs uppercase tracking-[0.2em] font-bold text-amber-700 mb-1"></p>
+        <h3 id="modal-name" class="text-2xl font-black mb-2"></h3>
+        <p id="modal-description" class="text-sm text-slate-600 mb-3"></p>
+        <p id="modal-price" class="text-2xl font-black text-amber-700 mb-4"></p>
+        <div class="flex items-center justify-center gap-3 mb-4">
+          <button onclick="changeModalQty(-1)" class="w-10 h-10 rounded-xl border border-amber-300 font-black text-xl">-</button>
+          <span id="modal-qty" class="min-w-10 text-center text-xl font-black">1</span>
+          <button onclick="changeModalQty(1)" class="w-10 h-10 rounded-xl border border-amber-300 font-black text-xl">+</button>
+        </div>
+        <div class="flex gap-3">
+          <button onclick="closeProductModal()" class="flex-1 border border-amber-300 rounded-2xl py-3 font-bold">Close</button>
+          <button id="modal-add-btn" class="flex-1 bg-amber-700 text-white rounded-2xl py-3 font-bold hover:bg-amber-800 transition">Add to Order</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    async function requestJson(url, options = {}) {
+      let response;
+      try {
+        response = await fetch(url, options);
+      } catch (error) {
+        throw new Error('Network error: server is unreachable.');
+      }
+
+      const text = await response.text();
+      let payload = {};
+      try {
+        payload = text ? JSON.parse(text) : {};
+      } catch (error) {
+        throw new Error('Unexpected server response.');
+      }
+
+      if (!response.ok || !payload.ok) {
+        throw new Error(payload.error || 'Request failed.');
+      }
+      return payload;
+    }
+
+    const FALLBACK_IMAGE = 'https://images.unsplash.com/photo-1544025162-d76694265947?auto=format&fit=crop&w=700&q=80';
+    let tray = [];
+    let products = [];
+    let selectedCategory = 'All';
+    let modalQty = 1;
+
+    function escapeHtml(input) {
+      return String(input)
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+        .replaceAll('"', '&quot;')
+        .replaceAll("'", '&#39;');
+    }
+
+    async function apiGetProducts() {
+      const payload = await requestJson('/api/products');
+      return Array.isArray(payload.products) ? payload.products : [];
+    }
+
+    async function apiCreateOrder(items) {
+      const compactItems = items.map((item) => ({
+        id: Number(item.id) || 0,
+        name: String(item.name || '').trim(),
+        price: Number(item.price) || 0,
+        qty: Math.max(1, Number(item.qty) || 1),
+        category: String(item.category || 'Uncategorized')
+      }));
+      const payload = await requestJson('/api/orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ items: compactItems })
+      });
+      return payload.order;
+    }
+
+    function getCategories() {
+      const unique = [...new Set(products.map((p) => String(p.category || 'Uncategorized').trim() || 'Uncategorized'))];
+      return ['All', ...unique.sort((a, b) => a.localeCompare(b))];
+    }
+
+    function renderCategoryTabs() {
+      const tabs = document.getElementById('category-tabs');
+      const categories = getCategories();
+      tabs.innerHTML = categories.map((category) => {
+        const active = category === selectedCategory;
+        return `<button onclick="setCategory(decodeURIComponent('${encodeURIComponent(category)}'))" class="px-3 sm:px-4 py-2 rounded-full text-sm font-bold border transition ${active ? 'bg-amber-700 text-white border-amber-700' : 'bg-white text-amber-800 border-amber-300 hover:bg-amber-100'}">${escapeHtml(category)}</button>`;
+      }).join('');
+    }
+
+    function filteredProducts() {
+      if (selectedCategory === 'All') return products;
+      return products.filter((product) => String(product.category || 'Uncategorized') === selectedCategory);
+    }
+
+    function renderMenu() {
+      const grid = document.getElementById('menu-grid');
+      const filtered = filteredProducts();
+
+      if (filtered.length === 0) {
+        grid.innerHTML = '<p class="col-span-full py-14 text-center text-amber-800">No products in this category yet.</p>';
+        return;
+      }
+
+      grid.innerHTML = filtered.map((item) => `
+        <button onclick="openProductModal(${Number(item.id)})" class="card-hover text-left bg-white p-3 sm:p-4 rounded-2xl border border-amber-100 shadow-sm focus:outline-none focus:ring-2 focus:ring-amber-500">
+          <img src="${escapeHtml(item.image || FALLBACK_IMAGE)}" alt="${escapeHtml(item.name)}" class="w-full h-28 sm:h-36 object-cover rounded-xl mb-3" onerror="this.src='${FALLBACK_IMAGE}'">
+          <p class="text-[10px] uppercase tracking-wider font-bold text-amber-700 mb-1">${escapeHtml(item.category || 'Uncategorized')}</p>
+          <h3 class="text-sm sm:text-lg font-extrabold leading-tight mb-1">${escapeHtml(item.name)}</h3>
+          <p class="text-lg sm:text-xl font-black text-amber-700">PHP ${Number(item.price || 0).toFixed(2)}</p>
+        </button>
+      `).join('');
+    }
+
+    window.setCategory = (category) => {
+      selectedCategory = category;
+      renderCategoryTabs();
+      renderMenu();
+    };
+
+    window.openProductModal = (id) => {
+      const product = products.find((entry) => Number(entry.id) === Number(id));
+      if (!product) return;
+      modalQty = 1;
+      document.getElementById('modal-qty').innerText = String(modalQty);
+
+      document.getElementById('modal-image').src = product.image || FALLBACK_IMAGE;
+      document.getElementById('modal-name').innerText = product.name;
+      document.getElementById('modal-category').innerText = product.category || 'Uncategorized';
+      document.getElementById('modal-description').innerText = product.description || 'Freshly prepared and served hot.';
+      document.getElementById('modal-price').innerText = 'PHP ' + Number(product.price).toFixed(2);
+      document.getElementById('modal-add-btn').onclick = () => {
+        addToTray(id, modalQty);
+        closeProductModal();
+      };
+
+      const modal = document.getElementById('product-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    };
+
+    window.closeProductModal = () => {
+      const modal = document.getElementById('product-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    };
+
+    window.changeModalQty = (delta) => {
+      modalQty = Math.max(1, modalQty + Number(delta || 0));
+      document.getElementById('modal-qty').innerText = String(modalQty);
+    };
+
+    window.addToTray = (id, qty = 1) => {
+      const product = products.find((entry) => Number(entry.id) === Number(id));
+      if (!product) return;
+      const amount = Math.max(1, Number(qty) || 1);
+
+      const existing = tray.find((item) => Number(item.id) === Number(id));
+      if (existing) {
+        existing.qty += amount;
+      } else {
+        tray.push({ ...product, qty: amount });
+      }
+      updateTrayUI();
+    };
+
+    window.adjustTrayQty = (id, delta) => {
+      const item = tray.find((entry) => Number(entry.id) === Number(id));
+      if (!item) return;
+      item.qty = Math.max(1, Number(item.qty) + Number(delta || 0));
+      updateTrayUI();
+    };
+
+    function updateTrayUI() {
+      const list = document.getElementById('tray-list');
+      const totalDisplay = document.getElementById('total-price');
+
+      if (tray.length === 0) {
+        list.innerHTML = '<p class="text-center text-amber-400 italic py-12">No items yet</p>';
+        totalDisplay.innerText = 'PHP 0.00';
+        return;
+      }
+
+      let total = 0;
+      list.innerHTML = tray.map((item) => {
+        total += Number(item.price) * Number(item.qty);
+        return `
+          <div class="pop-in bg-white border border-amber-200 rounded-2xl p-3 shadow-sm">
+            <p class="font-bold text-sm">${escapeHtml(item.name)}</p>
+            <div class="flex items-center gap-2 my-1">
+              <button onclick="adjustTrayQty(${Number(item.id)}, -1)" class="w-7 h-7 rounded-lg border border-amber-300 font-black">-</button>
+              <span class="text-xs font-bold">${Number(item.qty)}</span>
+              <button onclick="adjustTrayQty(${Number(item.id)}, 1)" class="w-7 h-7 rounded-lg border border-amber-300 font-black">+</button>
+            </div>
+            <p class="text-xs text-amber-700">PHP ${Number(item.price).toFixed(2)} x ${Number(item.qty)}</p>
+            <p class="font-black text-amber-900">PHP ${(Number(item.price) * Number(item.qty)).toFixed(2)}</p>
+          </div>
+        `;
+      }).join('');
+
+      totalDisplay.innerText = 'PHP ' + total.toFixed(2);
+    }
+
+    window.clearTray = () => {
+      tray = [];
+      updateTrayUI();
+    };
+
+    window.confirmOrder = async () => {
+      if (tray.length === 0) {
+        alert('Please add items before confirming.');
+        return;
+      }
+
+      const button = document.getElementById('confirm-btn');
+      button.disabled = true;
+      button.innerText = 'Submitting...';
+
+      try {
+        await apiCreateOrder(tray);
+        alert('Order confirmed. Please wait for your number.');
+        clearTray();
+      } catch (error) {
+        alert(error.message || 'Unable to confirm order right now.');
+      } finally {
+        button.disabled = false;
+        button.innerText = 'CONFIRM ORDER';
+      }
+    };
+
+    async function initialize() {
+      try {
+        products = await apiGetProducts();
+      } catch (error) {
+        products = [];
+      }
+      renderCategoryTabs();
+      renderMenu();
+      updateTrayUI();
+    }
+
+    setInterval(() => {
+      document.getElementById('clock').innerText = new Date().toLocaleTimeString('en-PH');
+    }, 1000);
+
+    initialize();
+  </script>
+</body>
+</html>

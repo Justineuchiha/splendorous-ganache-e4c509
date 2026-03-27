@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FMB | Order Status</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;700;800&display=swap');
+    body { font-family: 'Plus Jakarta Sans', sans-serif; background: #0f172a; color: white; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+  <header class="bg-slate-900 p-5 flex justify-between items-center border-b border-slate-700">
+    <h1 class="text-2xl md:text-3xl font-black">Order Status Board</h1>
+    <span id="clock" class="font-mono text-slate-300"></span>
+  </header>
+
+  <main class="flex-1 grid grid-cols-1 md:grid-cols-2 gap-4 p-4 md:p-6">
+    <section class="bg-slate-900/70 rounded-3xl p-5 border border-slate-700">
+      <h2 class="text-xl font-black text-orange-400 mb-4">Preparing</h2>
+      <div id="preparing-list" class="grid grid-cols-2 gap-3"></div>
+    </section>
+    <section class="bg-emerald-700 rounded-3xl p-5">
+      <h2 class="text-xl font-black text-white mb-4">Ready</h2>
+      <div id="ready-list" class="grid grid-cols-2 gap-3"></div>
+    </section>
+  </main>
+
+  <script>
+    async function requestJson(url, options = {}) {
+      let response;
+      try {
+        response = await fetch(url, options);
+      } catch (error) {
+        throw new Error('Network error: server is unreachable.');
+      }
+
+      const text = await response.text();
+      let payload = {};
+      try {
+        payload = text ? JSON.parse(text) : {};
+      } catch (error) {
+        throw new Error('Unexpected server response.');
+      }
+
+      if (!response.ok || !payload.ok) {
+        throw new Error(payload.error || 'Request failed.');
+      }
+      return payload;
+    }
+
+    async function apiGetOrders() {
+      const payload = await requestJson('/api/orders');
+      return Array.isArray(payload.transactions) ? payload.transactions : [];
+    }
+
+    function renderNumbers(elementId, orders, textClass, bgClass) {
+      const target = document.getElementById(elementId);
+      if (orders.length === 0) {
+        target.innerHTML = '<p class="col-span-full text-center text-white/70 py-8">No orders</p>';
+        return;
+      }
+      target.innerHTML = orders.map((order) => `
+        <div class="${bgClass} rounded-2xl p-6 text-center">
+          <p class="text-4xl md:text-5xl font-black ${textClass}">${String(order.id || '').replace('ORD-', '')}</p>
+        </div>
+      `).join('');
+    }
+
+    async function updateDisplay() {
+      try {
+        const transactions = await apiGetOrders();
+        const preparing = transactions.filter((tx) => tx.status === 'Pending').slice(-10);
+        const ready = transactions.filter((tx) => tx.status === 'Ready').slice(-10);
+
+        renderNumbers('preparing-list', preparing, 'text-white', 'bg-slate-800 border border-slate-700');
+        renderNumbers('ready-list', ready, 'text-emerald-700', 'bg-white');
+      } catch (error) {
+        document.getElementById('preparing-list').innerHTML = '<p class="col-span-full text-center text-red-300 py-8">Unable to load</p>';
+      }
+      document.getElementById('clock').innerText = new Date().toLocaleTimeString('en-PH');
+    }
+
+    setInterval(updateDisplay, 2000);
+    updateDisplay();
+  </script>
+</body>
+</html>

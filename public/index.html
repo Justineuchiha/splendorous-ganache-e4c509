@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FMB Paresan | Control Center</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap');
+    :root {
+      --bg: #f8f4ef;
+      --ink: #2c1d13;
+      --brand: #b45309;
+      --accent: #0f766e;
+    }
+    body { font-family: 'Plus Jakarta Sans', sans-serif; background: radial-gradient(circle at top, #fff8ee, var(--bg)); color: var(--ink); }
+    .panel { transition: transform .2s ease, box-shadow .2s ease; }
+    .panel:hover { transform: translateY(-4px); }
+  </style>
+</head>
+<body class="min-h-screen p-6 md:p-10">
+  <div class="max-w-6xl mx-auto">
+    <header class="mb-10 text-center">
+      <h1 class="text-4xl md:text-5xl font-black tracking-tight">FMB Paresan</h1>
+      <p class="text-sm font-bold uppercase tracking-[0.2em] text-amber-700">Operations Portal</p>
+    </header>
+
+    <main class="grid grid-cols-1 md:grid-cols-3 gap-6">
+      <a href="/kiosk" class="panel bg-white rounded-3xl p-8 shadow-lg border border-amber-100">
+        <div class="w-14 h-14 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center text-2xl mb-5"><i class="fas fa-desktop"></i></div>
+        <h2 class="text-2xl font-extrabold mb-2">Kiosk</h2>
+        <p class="text-slate-600 text-sm">Customer ordering screen with live totals.</p>
+      </a>
+
+      <button onclick="openLogin('Kitchen')" class="panel text-left bg-white rounded-3xl p-8 shadow-lg border border-teal-100">
+        <div class="w-14 h-14 rounded-2xl bg-teal-100 text-teal-700 flex items-center justify-center text-2xl mb-5"><i class="fas fa-utensils"></i></div>
+        <h2 class="text-2xl font-extrabold mb-2">Kitchen</h2>
+        <p class="text-slate-600 text-sm">Incoming queue and prep status controls.</p>
+      </button>
+
+      <button onclick="openLogin('Admin')" class="panel text-left bg-white rounded-3xl p-8 shadow-lg border border-orange-100">
+        <div class="w-14 h-14 rounded-2xl bg-orange-100 text-orange-700 flex items-center justify-center text-2xl mb-5"><i class="fas fa-chart-line"></i></div>
+        <h2 class="text-2xl font-extrabold mb-2">Admin</h2>
+        <p class="text-slate-600 text-sm">Inventory and transaction monitoring.</p>
+      </button>
+    </main>
+  </div>
+
+  <div id="loginModal" class="hidden fixed inset-0 bg-slate-900/50 backdrop-blur-sm p-4 items-center justify-center">
+    <div class="w-full max-w-md bg-white rounded-3xl p-8 shadow-2xl">
+      <h3 id="modalTitle" class="text-2xl font-black mb-1">Secure Login</h3>
+      <p class="text-slate-500 text-sm mb-6">Authorized staff only.</p>
+
+      <label for="passcode" class="block text-xs uppercase font-bold text-slate-500 mb-2">Passcode</label>
+      <input id="passcode" type="password" class="w-full rounded-2xl border border-slate-300 px-4 py-3 text-center tracking-[0.4em] text-lg" maxlength="12" autocomplete="off">
+      <p id="loginMessage" class="text-sm mt-3 min-h-5"></p>
+
+      <div class="mt-6 flex gap-3">
+        <button onclick="closeLogin()" class="flex-1 rounded-2xl border border-slate-300 py-3 font-bold">Cancel</button>
+        <button onclick="checkPasscode()" class="flex-1 rounded-2xl bg-amber-700 text-white py-3 font-bold">Verify</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    async function requestJson(url, options = {}) {
+      let response;
+      try {
+        response = await fetch(url, options);
+      } catch (error) {
+        throw new Error('Network error. Please verify the server is running.');
+      }
+
+      const text = await response.text();
+      let payload = {};
+      try {
+        payload = text ? JSON.parse(text) : {};
+      } catch (error) {
+        throw new Error('Unexpected server response.');
+      }
+
+      if (!response.ok || !payload.ok) {
+        throw new Error(payload.error || 'Request failed.');
+      }
+      return payload;
+    }
+
+    let currentTarget = '';
+    const nextPageByRole = { Admin: '/admin', Kitchen: '/kitchen' };
+
+    function openLogin(role) {
+      currentTarget = role;
+      document.getElementById('modalTitle').innerText = role + ' Login';
+      document.getElementById('loginMessage').innerText = '';
+      document.getElementById('passcode').value = '';
+      const modal = document.getElementById('loginModal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      document.getElementById('passcode').focus();
+    }
+
+    function closeLogin() {
+      const modal = document.getElementById('loginModal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+      currentTarget = '';
+    }
+
+    async function checkPasscode() {
+      const messageEl = document.getElementById('loginMessage');
+      const passcode = document.getElementById('passcode').value;
+
+      if (!currentTarget || !passcode) {
+        messageEl.className = 'text-sm mt-3 min-h-5 text-red-600';
+        messageEl.innerText = 'Enter passcode to continue.';
+        return;
+      }
+
+      try {
+        await requestJson('/api/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ role: currentTarget, passcode })
+        });
+        window.location.href = nextPageByRole[currentTarget];
+      } catch (error) {
+        messageEl.className = 'text-sm mt-3 min-h-5 text-red-600';
+        messageEl.innerText = error.message || 'Login failed.';
+      }
+    }
+  </script>
+</body>
+</html>
